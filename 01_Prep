@@ -1,0 +1,63 @@
+## Cutting adaptors/primers from sequencing reads
+
+conda activate cutadapt
+
+mkdir -p ../../cutadapt_trimmed ../../cutadapt_logs
+
+FWD="TTTTTGGTCATCCTGAGGTTTA"
+REV="ACATAATGAAAATGACTAACAAC"
+
+tail -n +2 COX1_PE_manifest.tsv | while IFS=$'\t' read sample r1 r2; do
+
+  echo "Trimming $sample"
+
+  cutadapt \
+    -g "^${FWD}" \
+    -g "^N${FWD}" \
+    -g "^NN${FWD}" \
+    -g "^NNN${FWD}" \
+    -G "^${REV}" \
+    -G "^N${REV}" \
+    -G "^NN${REV}" \
+    -G "^NNN${REV}" \
+    --discard-untrimmed \
+    --minimum-length 100 \
+    -o ../../cutadapt_trimmed/${sample}_R1.trimmed.fastq.gz \
+    -p ../../cutadapt_trimmed/${sample}_R2.trimmed.fastq.gz \
+    "$r1" "$r2" \
+    > ../../cutadapt_logs/${sample}.cutadapt.log
+
+done
+
+## Check correct number of samples remain
+find ../../cutadapt_trimmed -name "*_R1.trimmed.fastq.gz" | wc -l
+find ../../cutadapt_trimmed -name "*_R2.trimmed.fastq.gz" | wc -l
+
+## Summarise trimming logs
+echo -e "sample\tprocessed_pairs\twritten_pairs\tdiscarded_untrimmed" > ../../cutadapt_summary.tsv
+
+for log in ../../cutadapt_logs/*.cutadapt.log; do
+    sample=$(basename "$log" .cutadapt.log)
+
+    processed=$(grep "Total read pairs processed" "$log" | sed 's/.*processed:[[:space:]]*//' | tr -d ',')
+    written=$(grep "Pairs written" "$log" | sed 's/.*filters):[[:space:]]*//' | awk '{print $1}' | tr -d ',')
+    untrimmed=$(grep "Pairs discarded as untrimmed" "$log" | sed 's/.*untrimmed:[[:space:]]*//' | awk '{print $1}' | tr -d ',')
+
+    echo -e "${sample}\t${processed}\t${written}\t${untrimmed}" >> ../../cutadapt_summary.tsv
+done
+
+head ../../cutadapt_summary.tsv
+
+## double check no primers remain 
+FWD="TTTTTGGTCATCCTGAGGTTTA"
+REV="ACATAATGAAAATGACTAACAAC"
+
+echo "FWD primer remaining in trimmed R1 files:"
+zcat ../../cutadapt_trimmed/*_R1.trimmed.fastq.gz | \
+awk 'NR%4==2 {print substr($0,1,80); n++; if(n==200000) exit}' | \
+grep -c "$FWD"
+
+echo "REV primer remaining in trimmed R2 files:"
+zcat ../../cutadapt_trimmed/*_R2.trimmed.fastq.gz | \
+awk 'NR%4==2 {print substr($0,1,80); n++; if(n==200000) exit}' | \
+grep -c "$REV"
